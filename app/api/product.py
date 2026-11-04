@@ -4,6 +4,8 @@ from app.models.user import User
 from app.database import get_db
 from app.models.product import Product
 from app.core.security import get_current_user, get_admin_user
+import json
+from app.core.redis_client import redis_client
 from app.schemas.product import (
     ProductCreate,
     ProductResponse,
@@ -36,12 +38,39 @@ def create_product(
     db.commit()
     db.refresh(new_product)
 
+    redis_client.delete("products")
+
     return new_product
 
 @router.get("/", response_model=list[ProductResponse])
 def get_products(db: Session = Depends(get_db)):
+
+    cached_products = redis_client.get("products")
+
+    if cached_products:
+        return json.loads(cached_products)
+
     products = db.query(Product).all()
-    return products
+
+    products_data = [
+        {
+            "id": product.id,
+            "name": product.name,
+            "description": product.description,
+            "price": float(product.price),
+            "stock": product.stock,
+            "is_active": product.is_active
+        }
+        for product in products
+    ]
+
+    redis_client.setex(
+        "products",
+        300,
+        json.dumps(products_data)
+    )
+
+    return products_data
 
 @router.get("/{product_id}", response_model=ProductResponse)
 def get_product(
@@ -85,6 +114,9 @@ def update_product(
     db.commit()
     db.refresh(product)
 
+
+    redis_client.delete("products") 
+
     return product
 
 @router.delete("/{product_id}")
@@ -105,5 +137,7 @@ def delete_product(
 
     db.delete(product)
     db.commit()
+
+    redis_client.delete("products")
 
     return {"message": "Product deleted successfully"}
