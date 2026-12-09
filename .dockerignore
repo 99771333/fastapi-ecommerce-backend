@@ -1,0 +1,9 @@
+myvenv/
+.venv/
+__pycache__/
+*.pyc
+.env
+.git/
+.vscode/
+ecommerce_backup.dump
+ecommerce_backup_verified.dump

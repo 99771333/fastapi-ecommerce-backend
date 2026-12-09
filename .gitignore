@@ -4,3 +4,5 @@ __pycache__/
 myvenv/
 .venv/
 .vscode/
+*.dump
+docker-compose.backup.yml

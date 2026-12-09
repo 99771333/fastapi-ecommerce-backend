@@ -19,59 +19,59 @@ router = APIRouter(
 )
 
 
+
 @router.post("/checkout")
 def checkout(
     order_data: OrderCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    cart = (
-        db.query(Cart)
-        .filter(Cart.user_id == current_user.id)
-        .first()
-    )
-
-    if not cart or not cart.items:
-        raise HTTPException(
-            status_code=400,
-            detail="Cart is empty"
-        )
-
-    total_amount = Decimal("0.00")
-    order_items_data = []
-
-    for cart_item in cart.items:
-        product = (
-            db.query(Product)
-            .filter(Product.id == cart_item.product_id)
+    try:
+        cart = (
+            db.query(Cart)
+            .filter(Cart.user_id == current_user.id)
             .with_for_update()
             .first()
         )
-
-        if not product or not product.is_active:
+        if not cart or not cart.items:
             raise HTTPException(
                 status_code=400,
-                detail=f"Product {cart_item.product_id} is unavailable"
+                detail="Cart is empty"
             )
 
-        if product.stock < cart_item.quantity:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Insufficient stock for {product.name}"
+        total_amount = Decimal("0.00")
+        order_items_data = []
+
+        for cart_item in sorted(cart.items, key=lambda item: item.product_id):
+            product = (
+                db.query(Product)
+                .filter(Product.id == cart_item.product_id)
+                .with_for_update()
+                .first()
             )
 
-        price = Decimal(str(product.price))
-        item_total = price * cart_item.quantity
-        total_amount += item_total
+            if not product or not product.is_active:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Product {cart_item.product_id} is unavailable"
+                )
 
-        order_items_data.append({
-    "product": product,
-    "product_name": product.name,
-    "quantity": cart_item.quantity,
-    "price": price
-    })
+            if product.stock < cart_item.quantity:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Insufficient stock for {product.name}"
+                )
 
-    try:
+            price = Decimal(str(product.price))
+            total_amount += price * cart_item.quantity
+
+            order_items_data.append({
+                "product": product,
+                "product_name": product.name,
+                "quantity": cart_item.quantity,
+                "price": price
+            })
+
         order = Order(
             user_id=current_user.id,
             total_amount=total_amount,
@@ -91,9 +91,9 @@ def checkout(
                 product_name=item["product_name"],
                 quantity=item["quantity"],
                 price=item["price"]
-           )
-            db.add(order_item)
+            )
 
+            db.add(order_item)
             product.stock -= item["quantity"]
 
         cart.items.clear()
@@ -111,6 +111,7 @@ def checkout(
     except Exception:
         db.rollback()
         raise
+
 
 
 @router.get("/")
